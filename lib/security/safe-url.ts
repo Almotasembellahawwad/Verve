@@ -35,7 +35,7 @@ function isPrivateAddress(address: string): boolean {
   const [prefix, subnet] = normalized.split(":");
   const network = parseInt(prefix, 16);
   const segment = parseInt(subnet || "0", 16);
-  return network < 0x2000 || network >= 0x4000 || network === 0x2002 ||
+  return !Number.isFinite(network) || network < 0x2000 || network >= 0x4000 || network === 0x2002 ||
     (network === 0x2001 && (segment < 0x200 || segment === 0xdb8)) ||
     (network === 0x3fff && segment < 0x1000);
 }
