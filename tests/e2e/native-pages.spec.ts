@@ -78,7 +78,8 @@ test("native pages retain local JS, route identity and every route/state/width r
   const { workspace, frame, audit, revision } = await openFixture(page, { withSpec: true });
   const workLink = frame.getByRole("link", { name: "Inspect work" });
   await expect(workLink).toBeVisible();
-  await workLink.press("Enter", { timeout: 10_000 });
+  // The parent replaces the iframe on activation. Wait for the new heading explicitly.
+  await workLink.click({ noWaitAfter: true });
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
   await expect.poll(() => frame.locator("html").evaluate(() => document.readyState)).toBe("complete");
   await expect(workspace.getByLabel("Preview page", { exact: true })).toHaveValue("work/index.html");
