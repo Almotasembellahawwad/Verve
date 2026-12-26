@@ -33,7 +33,7 @@ test("Next lint's scoped glob replacement removes the vulnerable packages, not t
   const manifest = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
   const lock = JSON.parse(readFileSync(join(repositoryRoot, "package-lock.json"), "utf8"));
   assert.deepEqual(manifest.overrides, {
-    "@next/eslint-plugin-next@16.3.7": { "fast-glob": "npm:tinyglobby@0.2.17" },
+    "@next/eslint-plugin-next@16.5.3": { "fast-glob": "npm:tinyglobby@0.2.17" },
   });
   const replacement = pluginRequire("fast-glob/package.json");
   assert.equal(replacement.name, "tinyglobby");
