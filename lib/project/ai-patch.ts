@@ -191,7 +191,7 @@ export function applyProjectPatchProposal(project: GeneratedProject, proposal: P
       if (occurrences !== 1) {
         throw new Error(`AI patch text search must match exactly once in ${change.path}; matched ${occurrences} times.`);
       }
-      nextContent = previous.content.replace(change.search, change.replacement ?? "");
+      nextContent = previous.content.replace(change.search, () => change.replacement ?? "");
     }
     const delta = lineDelta(previous?.content ?? "", nextContent);
     existing.set(change.path, previous
@@ -204,9 +204,15 @@ export function applyProjectPatchProposal(project: GeneratedProject, proposal: P
     .filter((change) => !project.files.some((file) => file.path === change.path))
     .map((change) => existing.get(change.path)!)];
   const metadata = packageMetadata(files, project);
-  const warnings = inspectProductionRisks(
-    files.filter((file) => file.role === "source" && file.encoding !== "base64").map((file) => file.content).join("\n")
+  const sourceRisks = (items: ProjectFile[]) => inspectProductionRisks(
+    items.filter((file) => file.role === "source" && file.encoding !== "base64").map((file) => file.content).join("\n")
   );
+  // A source-only check cannot clear provider, media or brief-dependent findings.
+  const previousRisks = new Set(sourceRisks(project.files));
+  const warnings = [...new Set([
+    ...project.warnings.filter((warning) => warning.startsWith("BLOCKING:") || !previousRisks.has(warning)),
+    ...sourceRisks(files),
+  ])];
   const provisional: GeneratedProject = {
     ...project,
     ...metadata,

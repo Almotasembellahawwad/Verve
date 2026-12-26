@@ -59,6 +59,7 @@ export default function NativeHtmlWorkbench({ project, projectSpec, onProjectCha
   const [files, setFiles] = useState(project.files);
   const [selectedPath, setSelectedPath] = useState(project.entryFile);
   const [viewport, setViewport] = useState<Viewport>("desktop");
+  const [frameScale, setFrameScale] = useState(1);
   const [visualTruth, setVisualTruth] = useState(() => createVisualTruthMatrix(projectSpec, nativePreviewPages(project, projectSpec).map((page) => page.routeId)));
   const [navigation, setNavigation] = useState<{ entries: NativePreviewLocation[]; index: number }>(() => ({ entries: [{ file: project.entryFile, query: "", fragment: "" }], index: 0 }));
   const [navigationWarning, setNavigationWarning] = useState<string | null>(null);
@@ -121,6 +122,16 @@ export default function NativeHtmlWorkbench({ project, projectSpec, onProjectCha
     if (isRenderGateReport(message.data, activeProbeId)) {
       const report = message.data;
       if (!activePage || report.surface?.routeKey !== privacySafeSurfaceKey(activePage.routeId)) return;
+      // Some emulated mobile browsers size sandboxed frames in device pixels.
+      // Resize the real layout viewport, then measure again before recording it.
+      const frame = iframeRef.current;
+      const density = window.devicePixelRatio;
+      if (frame && frameScale === 1 && density > 1.1 &&
+          Math.abs(report.viewport.width * density - frame.clientWidth) <= 2 &&
+          Math.abs(report.viewport.height * density - frame.clientHeight) <= 2) {
+        setFrameScale(density);
+        return;
+      }
       // Archive comparison remains entry-page evidence, not an average of unrelated pages.
       if (activePage.file === project.entryFile && !readOnly && memoryProjectId && Math.abs(report.viewport.width - 1440) <= 2 && visualMeasuredProbeRef.current !== activeProbeId) {
         visualMeasuredProbeRef.current = activeProbeId;
@@ -286,6 +297,10 @@ export default function NativeHtmlWorkbench({ project, projectSpec, onProjectCha
                 key={activeProbeId}
                 ref={iframeRef}
                 className={styles.nativePreview}
+                style={frameScale === 1 ? undefined : {
+                  width: `${frameScale * 100}%`, height: `${frameScale * 100}%`,
+                  transform: `scale(${1 / frameScale})`, transformOrigin: "top left",
+                }}
                 title={`${project.name} live preview`}
                 sandbox="allow-scripts"
                 srcDoc={previewReady ? srcDoc : undefined}

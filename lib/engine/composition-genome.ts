@@ -67,7 +67,9 @@ const STRUCTURES = Object.keys(BASE_GENES) as CompositionStructure[];
 
 // Opening intent is an executable preference, not just prose or a seed. Keep
 // several viable structures per intent so content/medium can still influence
-// the result; these are not complete-page templates or hard exclusions.
+// the result. Current weights bound primary selection to these three structures:
+// preferred minimum .62 > outside maximum .49997. This is a primary grammar,
+// not a whole-page template; later scenes still consider every structure.
 const OPENING_AFFINITY: Record<DirectionOpeningMode, CompositionStructure[]> = {
   "task-first": ["rail-canvas", "modular-matrix", "split-stage"],
   "media-first": ["layered-field", "split-stage", "mosaic-browser"],

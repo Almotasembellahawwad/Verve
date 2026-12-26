@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import styles from "./GeneratePanel.module.css";
 import { PROVIDER_MODELS, DEFAULT_MODEL, PROVIDER_KEY_LABELS } from "@/lib/llm-adapter/types";
 import type { Provider } from "@/lib/llm-adapter/types";
+import type { ProviderExecutionLedger } from "@/lib/domain/provider-execution";
 import { addHistory, entryFromResult, updateHistoryRenderAudit } from "@/lib/history";
 import type { HistoryEntry } from "@/lib/history";
 import { downloadCSS, downloadFigmaTokens, downloadREADME } from "@/lib/export";
@@ -207,6 +208,7 @@ type PipelineResult = {
     scoreConfidence: "structural" | "adversarial";
     degraded: boolean;
     degradations: { stageId: string; reason: string; message: string }[];
+    providerExecution?: ProviderExecutionLedger;
   };
   evaluationCoherence?: {
     version: 1;
@@ -1709,7 +1711,25 @@ export default function GeneratePanel() {
                     <div><dt>Critique</dt><dd>{result.execution.critiqueSource.replace("-", " ")}</dd></div>
                     <div><dt>Provider</dt><dd>{result.execution.provider}</dd></div>
                     <div><dt>Resolved model</dt><dd>{result.execution.resolvedModel}</dd></div>
+                    {result.execution.providerExecution && <>
+                      <div><dt>Logical calls (this request)</dt><dd>{result.execution.providerExecution.logicalCalls}</dd></div>
+                      <div><dt>Observed HTTP attempts</dt><dd>{result.execution.providerExecution.httpAttempts}</dd></div>
+                    </>}
                   </dl>
+                  {result.execution.providerExecution && (
+                    <details>
+                      <summary>Provider call evidence</summary>
+                      <p>SDK retries are disabled. A resumed request excludes earlier calls; gateway-internal attempts and billable cost are not observable here.</p>
+                      <ul className={styles.evidenceWarnings}>
+                        {result.execution.providerExecution.calls.map((call) => (
+                          <li key={call.callId}>
+                            {call.operation} · {call.reportedModel ?? call.configuredModel} · {call.outcome} · {call.attempts.length} HTTP · {call.durationMs}ms · input {call.usage.inputTokens ?? "unknown"} / output {call.usage.outputTokens ?? "unknown"} tokens
+                          </li>
+                        ))}
+                        {result.execution.providerExecution.truncated && <li>Call detail limit reached; totals include omitted calls.</li>}
+                      </ul>
+                    </details>
+                  )}
                   {result.execution.degradations.length > 0 && (
                     <ul className={styles.evidenceWarnings}>
                       {result.execution.degradations.map((item, index) => (

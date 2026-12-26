@@ -241,6 +241,7 @@ async function requestCandidates(
         ? "Operator family: constraint inversion, state transformation, and topology mutation."
         : "Use both mechanism-transfer and constraint-inversion operators across the board.",
   ].join("\n\n") }], {
+    operation: `directions-${batch}`,
     systemPrompt: [
       "You are the divergent ideation stage of Verve Creative Engine v3.",
       "Return structural alternatives, not six skins of a landing page. Every direction must use its required experience/opening/navigation cell.",
