@@ -68,6 +68,11 @@ async function openFixture(page: Page, { failingPage = false, withSpec = false, 
   await expect(frame.getByRole("heading", { name: "Practice home" })).toBeVisible();
   await expect.poll(() => page.locator("html").evaluate((element) => getComputedStyle(element).scrollBehavior)).toBe("auto");
   const audit = () => page.evaluate(() => (JSON.parse(localStorage.getItem("verve_design_history") ?? "[]") as Array<{ renderAudit?: RenderedEvaluationEvidence }>)[0]?.renderAudit);
+  // The heading can paint before the parent accepts the first report and updates
+  // the diagnostics. Wait for a complete round trip before interacting with the frame.
+  await expect.poll(async () => (await audit())?.binding?.testedSurfaces.some(
+    surface => surface.width === 1440
+  ), { message: "initial home preview measurement", timeout: 10_000 }).toBe(true);
   return { workspace, frame, audit, revision, spec };
 }
 
@@ -79,7 +84,7 @@ test("native pages retain local JS, route identity and every route/state/width r
   const workLink = frame.getByRole("link", { name: "Inspect work" });
   await expect(workLink).toBeVisible();
   // The parent replaces the iframe on activation. Wait for the new heading explicitly.
-  await workLink.click({ noWaitAfter: true });
+  await workLink.press("Enter", { noWaitAfter: true });
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
   await expect.poll(() => frame.locator("html").evaluate(() => document.readyState)).toBe("complete");
   await expect(workspace.getByLabel("Preview page", { exact: true })).toHaveValue("work/index.html");
@@ -152,7 +157,6 @@ test("RTL keyboard navigation stays bounded; stale route/probe messages cannot n
   test.skip(testInfo.project.name !== "desktop-chrome", "The same opaque boundary is used on mobile; widths are covered above.");
   const { workspace, frame, audit } = await openFixture(page, { rtl: true });
   await expect(frame.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect.poll(async () => (await audit())?.binding?.testedSurfaces.length ?? 0).toBeGreaterThan(0);
   const oldProbe = await page.evaluate(() => (window as typeof window & { nativeReports: RenderGateReport[] }).nativeReports.at(-1)!);
   await frame.getByRole("link", { name: "Inspect work" }).click();
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
