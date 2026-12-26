@@ -3,9 +3,10 @@
 // Google Gemini adapter — with AbortSignal + timeout support
 // =========================================================
 
-import { GoogleGenerativeAI, type EnhancedGenerateContentResponse } from "@google/generative-ai";
+import type { EnhancedGenerateContentResponse, GenerateContentResponse } from "@google/generative-ai";
 import type { LLMAdapter, LLMMessage, LLMOptions } from "../../ports/llm";
 import { ProviderResponseError } from "../../errors/provider-response-error";
+import { beginProviderCall, type ProviderRuntime } from "./provider-execution";
 
 const LLM_TIMEOUT_MS = 90_000; // 90s timeout per call
 
@@ -42,52 +43,48 @@ export function completedGeminiResponseText(
 }
 
 export class GeminiAdapter implements LLMAdapter {
-  private client: GoogleGenerativeAI;
   private model: string;
   private signal?: AbortSignal;
 
-  constructor(apiKey: string, model = "gemini-3.7-flash", signal?: AbortSignal) {
-    this.client = new GoogleGenerativeAI(apiKey);
+  constructor(private apiKey: string, model = "gemini-3.7-flash", signal?: AbortSignal, private runtime: ProviderRuntime = {}) {
     this.model  = model;
     this.signal = signal;
   }
 
   async complete(messages: LLMMessage[], options: LLMOptions = {}): Promise<string> {
-    const { systemPrompt, timeoutMs } = options;
-
-    const generationConfig = buildGeminiGenerationConfig(this.model, options);
-    const genModel = this.client.getGenerativeModel({
-      model: this.model,
-      systemInstruction: systemPrompt,
-      generationConfig,
-    });
-
-    // Gemini uses "user"/"model" roles (not "assistant")
-    const history = messages.slice(0, -1).map((m) => ({
-      role:  m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-
-    const lastMessage = messages[messages.length - 1];
-    if (!lastMessage) throw new Error("No messages provided to GeminiAdapter");
-
-    let rejectAbort: ((reason?: unknown) => void) | undefined;
-    const abortPromise = new Promise<never>((_, reject) => { rejectAbort = reject; });
-    const abort = () => rejectAbort?.(this.signal?.reason ?? new Error("Gemini request cancelled"));
-    this.signal?.addEventListener("abort", abort, { once: true });
-    const effectiveTimeoutMs = Math.min(LLM_TIMEOUT_MS, Math.max(5_000, timeoutMs ?? LLM_TIMEOUT_MS));
-    const timer = setTimeout(
-      () => rejectAbort?.(new Error(`Gemini request timed out after ${effectiveTimeoutMs / 1000}s (${this.model})`)),
-      effectiveTimeoutMs
-    );
+    const call = beginProviderCall(this.runtime, "gemini", this.model, options, this.signal, LLM_TIMEOUT_MS);
 
     try {
-      const chat   = genModel.startChat({ history });
-      const result = await Promise.race([chat.sendMessage(lastMessage.content), abortPromise]);
-      return completedGeminiResponseText(result.response, this.model);
+      call.signal.throwIfAborted();
+      if (!messages.length) throw new Error("No messages provided to GeminiAdapter");
+      // A single REST transport is injectable and observes the same deadline through
+      // fetch/body consumption. Client abort does not guarantee server cancellation/billing.
+      const response = await call.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`, {
+        method: "POST", signal: call.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": this.apiKey },
+        body: JSON.stringify({
+          contents: messages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] })),
+          ...(options.systemPrompt ? { systemInstruction: { parts: [{ text: options.systemPrompt }] } } : {}),
+          generationConfig: buildGeminiGenerationConfig(this.model, options),
+        }),
+      });
+      if (!response.ok) throw Object.assign(new Error(response.status === 401
+        ? "Gemini provider authentication failed" : `Gemini provider request failed with HTTP ${response.status}`), { status: response.status });
+      const payload = await response.json() as GenerateContentResponse & { modelVersion?: string; responseId?: string };
+      call.response({ model: payload.modelVersion, responseId: payload.responseId,
+        usage: { inputTokens: payload.usageMetadata?.promptTokenCount, outputTokens: payload.usageMetadata?.candidatesTokenCount, totalTokens: payload.usageMetadata?.totalTokenCount } });
+      call.signal.throwIfAborted();
+      return completedGeminiResponseText({
+        candidates: payload.candidates,
+        text: () => (payload.candidates?.[0]?.content?.parts ?? [])
+          .filter((part) => !(part as { thought?: boolean }).thought)
+          .map((part) => "text" in part ? part.text ?? "" : "").join(""),
+      }, this.model);
+    } catch (error) {
+      call.fail(error);
+      throw error;
     } finally {
-      clearTimeout(timer);
-      this.signal?.removeEventListener("abort", abort);
+      call.finish();
     }
   }
 }

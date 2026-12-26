@@ -139,6 +139,7 @@ export type GenerationDependencies = {
   defaultModel: string;
   progress?: ProgressPublisherPort;
   resolvedModel?: () => string;
+  providerExecution?: () => import("../domain/provider-execution").ProviderExecutionLedger;
 };
 
 // The UI promises one Creative repair pass. More cycles add latency and cost
@@ -726,6 +727,7 @@ export async function runGenerationUseCase(
     resolvedModel: dependencies.resolvedModel?.() ?? resolvedModel,
     critiqueSource,
     degradations,
+    ...(dependencies.providerExecution ? { providerExecution: dependencies.providerExecution() } : {}),
   });
 
   return {
