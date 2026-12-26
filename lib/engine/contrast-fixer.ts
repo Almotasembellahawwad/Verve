@@ -1,13 +1,6 @@
-// lib/engine/contrast-fixer.ts
-// Module O -- Automatic Color Contrast Enforcement
-//
-// Uses WCAG 2.1 relative luminance algorithm (APCA-compatible math)
-// to ensure every text/background pair meets AA standard (4.5:1 ratio).
-// Zero LLM calls -- pure deterministic math.
-//
-// When a pair fails, we adjust the text color lightness until it passes,
-// preserving the hue and saturation so the design identity is unchanged.
+import { clampChroma, formatHex, oklch } from "culori";
 
+// Search in OKLCH, then verify WCAG contrast on the delivered sRGB values.
 export type ColorPair = {
   name: string;        // e.g. "headline on background"
   textHex: string;     // e.g. "#F0ECD6"
@@ -41,10 +34,6 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
-}
-
 // WCAG 2.1 relative luminance
 function relativeLuminance(r: number, g: number, b: number): number {
   const lin = [r, g, b].map((v) => {
@@ -61,82 +50,6 @@ function contrastRatio(hex1: string, hex2: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-// RGB <-> HSL conversion for luminance adjustment
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-  let h = 0, s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case rn: h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6; break;
-      case gn: h = ((bn - rn) / d + 2) / 6; break;
-      case bn: h = ((rn - gn) / d + 4) / 6; break;
-    }
-  }
-  return [h, s, l];
-}
-
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  return [
-    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
-    Math.round(hue2rgb(p, q, h) * 255),
-    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
-  ];
-}
-
-// ── Core fix logic ────────────────────────────────────────────────────────────
-
-/**
- * Given a text hex and bg hex, adjusts text color lightness until AA passes.
- * Returns the adjusted hex (or null if already passing).
- */
-function fixContrastColor(textHex: string, bgHex: string, targetRatio = 4.5): string | null {
-  if (contrastRatio(textHex, bgHex) >= targetRatio) return null; // already passing
-
-  const [r, g, b] = hexToRgb(textHex);
-  const [h, s, l] = rgbToHsl(r, g, b);
-  const bgLum = relativeLuminance(...hexToRgb(bgHex));
-  const isDarkBg = bgLum < 0.5;
-
-  // Binary search lightness toward white (dark bg) or black (light bg)
-  let lo = isDarkBg ? l : 0;
-  let hi = isDarkBg ? 1 : l;
-
-  for (let i = 0; i < 20; i++) {
-    const mid = (lo + hi) / 2;
-    const [nr, ng, nb] = hslToRgb(h, s, mid);
-    const candidate = rgbToHex(nr, ng, nb);
-    if (contrastRatio(candidate, bgHex) >= targetRatio) {
-      if (isDarkBg) hi = mid; else lo = mid;
-    } else {
-      if (isDarkBg) lo = mid; else hi = mid;
-    }
-  }
-
-  const [fr, fg, fb] = hslToRgb(h, s, isDarkBg ? hi : lo);
-  return rgbToHex(fr, fg, fb);
-}
-
-// ── Public API ────────────────────────────────────────────────────────────────
-
-/**
- * Checks and auto-fixes color contrast for a palette.
- * Modifies pairs in-place and returns a report.
- */
 export function enforceContrast(pairs: ColorPair[]): ContrastFixReport {
   const checked: ContrastResult[] = [];
   let fixesApplied = 0;
@@ -146,7 +59,7 @@ export function enforceContrast(pairs: ColorPair[]): ContrastFixReport {
     const originalTextHex = pair.textHex;
     const ratioBefore     = contrastRatio(pair.textHex, pair.bgHex);
     const passesAABefore  = ratioBefore >= 4.5;
-    const fixedTextHex    = fixContrastColor(pair.textHex, pair.bgHex);
+    const fixedTextHex    = findClosestColorPassingAll(pair.textHex, [pair.bgHex]);
 
     let finalPassesAA = passesAABefore;
 
@@ -171,24 +84,24 @@ export function enforceContrast(pairs: ColorPair[]): ContrastFixReport {
   return {
     checked,
     fixesApplied,
-    allPass: checked.every((c) => c.passesAA),
+    allPass: checked.length > 0 && checked.every((c) => c.passesAA),
   };
 }
 
 function findClosestColorPassingAll(textHex: string, backgrounds: string[], targetRatio = 4.5): string | null {
   if (backgrounds.every((bg) => contrastRatio(textHex, bg) >= targetRatio)) return null;
 
-  const [r, g, b] = hexToRgb(textHex);
-  const [h, s, originalLightness] = rgbToHsl(r, g, b);
+  const source = oklch(textHex);
+  if (!source) return null;
   let closest: { hex: string; distance: number } | null = null;
 
   // Search both directions once, then apply one stable replacement to every
   // usage of the text token. This avoids contradictory per-background fixes.
   for (let step = 0; step <= 200; step++) {
     const lightness = step / 200;
-    const candidate = rgbToHex(...hslToRgb(h, s, lightness));
+    const candidate = formatHex(clampChroma({ ...source, l: lightness }, "oklch"));
     if (!backgrounds.every((bg) => contrastRatio(candidate, bg) >= targetRatio)) continue;
-    const distance = Math.abs(lightness - originalLightness);
+    const distance = Math.abs(lightness - source.l);
     if (!closest || distance < closest.distance) closest = { hex: candidate, distance };
   }
 
@@ -227,26 +140,25 @@ export function fixPaletteContrast(
   const actualBg = bgColors.length > 0 ? bgColors : [sortedByLum[0]!];
   const actualText = textColors.length > 0 ? textColors : [sortedByLum[sortedByLum.length - 1]!];
 
-  const replacements = new Map<string, string>();
+  const replacements = new Map<typeof palette[number], string>();
   for (const text of actualText) {
-    const backgrounds = actualBg.filter((bg) => bg.hex !== text.hex).map((bg) => bg.hex);
+    const backgrounds = actualBg.filter((bg) => bg !== text).map((bg) => bg.hex);
     if (backgrounds.length === 0) continue;
     const fixed = findClosestColorPassingAll(text.hex, backgrounds);
-    if (fixed) replacements.set(text.hex.toLowerCase(), fixed);
+    if (fixed) replacements.set(text, fixed);
   }
 
   const fixedPalette = palette.map((color) => {
-    const replacement = replacements.get(color.hex.toLowerCase());
+    const replacement = replacements.get(color);
     return replacement ? { ...color, hex: replacement } : color;
   });
 
-  const fixedByName = new Map(fixedPalette.map((color) => [color.name, color]));
   const checked: ContrastResult[] = [];
   for (const bg of actualBg) {
     for (const text of actualText) {
-      if (bg.hex === text.hex) continue;
-      const finalTextHex = fixedByName.get(text.name)?.hex ?? text.hex;
-      const finalBgHex = fixedByName.get(bg.name)?.hex ?? bg.hex;
+      if (bg === text) continue;
+      const finalTextHex = replacements.get(text) ?? text.hex;
+      const finalBgHex = replacements.get(bg) ?? bg.hex;
       const ratio = contrastRatio(finalTextHex, finalBgHex);
       checked.push({
         pair: `${text.name} on ${bg.name}`,

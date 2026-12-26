@@ -2,6 +2,8 @@
 // Export Options — generate downloadable files from a design plan
 
 import type { DesignPlan } from "./engine/plan-generator";
+import { resolveDesignColorRoles } from "./engine/design-color-roles";
+import { formatCss, oklch } from "culori";
 
 // ── Type system token helper ──────────────────────────────────────────────────
 function typeScaleVars(plan: DesignPlan): string {
@@ -45,6 +47,10 @@ export function exportCSSVars(plan: DesignPlan, briefSlug: string): string {
     .join("\n");
 
   const typeVars = typeScaleVars(plan);
+  const roles = resolveDesignColorRoles(plan.colorPalette);
+  const aliases = { bg: roles.surface, surface: roles.surfaceRaised, text: roles.textPrimary, accent: roles.accent };
+  const declarations = (modern: boolean) => Object.entries(aliases)
+    .map(([role, hex]) => `  --color-${role}: ${modern ? formatCss(oklch(hex)) : hex};`).join("\n");
 
   return `/* ============================================================
    Verve Design Tokens
@@ -86,10 +92,12 @@ ${typeVars}
 
 /* ── Semantic aliases ─────────────────────────────────────── */
 :root {
-  --color-bg:      ${plan.colorPalette[plan.colorPalette.length - 1]?.hex ?? "#fff"};
-  --color-surface: ${plan.colorPalette[plan.colorPalette.length - 2]?.hex ?? "#f5f5f5"};
-  --color-text:    ${plan.colorPalette[0]?.hex ?? "#000"};
-  --color-accent:  ${plan.colorPalette[Math.floor(plan.colorPalette.length / 2)]?.hex ?? "#000"};
+${declarations(false)}
+}
+@supports (color: oklch(50% 0 0)) {
+  :root {
+${declarations(true)}
+  }
 }
 `;
 }

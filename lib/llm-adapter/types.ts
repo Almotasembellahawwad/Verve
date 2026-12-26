@@ -45,6 +45,12 @@ export const DEFAULT_MODEL: Record<Provider, string> = {
   openrouter: "openrouter/free",
 };
 
+/** One resolution policy shared by factory, receipts and strict study validation. */
+export function resolveProviderModel(provider: Provider, requestedModel?: string): string {
+  return PROVIDER_MODELS[provider].some((model) => model.id === requestedModel)
+    ? requestedModel! : DEFAULT_MODEL[provider];
+}
+
 export const PROVIDER_KEY_LABELS: Record<Provider, { label: string; placeholder: string; docsUrl: string }> = {
   anthropic: {
     label:       "Anthropic API Key",

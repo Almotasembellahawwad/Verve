@@ -279,7 +279,7 @@ export async function runCodeQualityLoop(
   try {
     const repaired = await llm.complete(
       [{ role: "user", content: repairPrompt }],
-      { systemPrompt: sourceFiles ? `${REPAIR_SYSTEM}\nReturn the complete corrected JSON source manifest, not entry code alone. Never remove support files or declared pages to conceal a validation failure. Only explicitly undeclared pages may be removed, with their navigation corrected.` : REPAIR_SYSTEM,
+      { operation: "source-repair", systemPrompt: sourceFiles ? `${REPAIR_SYSTEM}\nReturn the complete corrected JSON source manifest, not entry code alone. Never remove support files or declared pages to conceal a validation failure. Only explicitly undeclared pages may be removed, with their navigation corrected.` : REPAIR_SYSTEM,
         temperature: 0.1, maxTokens: 16000, timeoutMs: 60_000,
         ...(sourceFiles ? { responseFormat: { name: "repaired_project_sources", schema: generatedArtifactJsonSchema(context.maxSourceFiles ?? 16) } } : {}) }
     );

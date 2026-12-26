@@ -4,7 +4,7 @@ import { buildEvaluationCoherence } from "@/lib/engine/evaluation-coherence";
 
 /** One public response contract shared by JSON, SSE, and background jobs. */
 export function serializePipelineResult(result: PipelineResult, requestId?: string) {
-  const qualityReport = buildQualityReport(result.project, result.assetUsage, result.finalCritique, result.assetDelivery);
+  const qualityReport = buildQualityReport(result.project, result.assetUsage, result.finalCritique, result.assetDelivery, result.contrastReport);
   const evaluationCoherence = buildEvaluationCoherence({
     project: result.project,
     qualityReport,

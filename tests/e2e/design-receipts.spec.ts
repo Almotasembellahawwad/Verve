@@ -75,6 +75,7 @@ test("design choices reach preview and export; edited output cannot inherit the 
   });
   for (const width of [360, 768, 1440]) {
     await workspace.getByRole("group", { name: "Preview viewport" }).getByRole("button", { name: `${width}`, exact: true }).click();
+    await expect.poll(() => preview.locator("html").evaluate((root) => root.clientWidth)).toBe(width);
     await expect.poll(async () => (await historyAudit())?.binding?.testedSurfaces.some((surface) => surface.width === width)).toBe(true);
   }
   const receipt = (await historyAudit())!;
