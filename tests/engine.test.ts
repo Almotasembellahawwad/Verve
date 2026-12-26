@@ -1005,11 +1005,13 @@ test("a selected Direction Board is expanded once without regenerating the portf
   };
   let calls = 0;
   let systemPrompt = "";
+  let userContent = "";
   let responseSchema: Record<string, unknown> = {};
   const fakeAdapter: LLMAdapter = {
     async complete(_messages, options) {
       calls++;
       systemPrompt = options?.systemPrompt ?? "";
+      userContent = _messages.filter(m => m.role === "user").map(m => m.content).join("\n");
       responseSchema = options?.responseFormat?.schema ?? {};
       return JSON.stringify({
         colorPalette: [
@@ -1035,7 +1037,8 @@ test("a selected Direction Board is expanded once without regenerating the portf
   assert.equal(calls, 1);
   assert.match(systemPrompt, /Expand ONLY the authoritative selected direction/);
   assert.doesNotMatch(systemPrompt, /First explore EXACTLY SIX/);
-  assert.match(systemPrompt, /remoteAnalogies/);
+  assert.doesNotMatch(systemPrompt, /remoteAnalogies/);
+  assert.match(userContent, /remoteAnalogies/);
   assert.equal((responseSchema.required as string[]).includes("directionPortfolio"), false);
   assert.equal(plan.directionPortfolio?.candidates.length, 6);
   assert.equal(plan.directionPortfolio?.selectedDirectionId, portfolio.selectedDirectionId);
@@ -1246,6 +1249,9 @@ test("provider registry contains no retired model IDs", () => {
 });
 
 test("URL critic rejects insecure and private-network targets before fetching", async () => {
+  for (const host of ["[::1]", "[::ffff:127.0.0.1]", "169.254.1.2", "192.168.0.1", "10.0.0.1", "100.64.0.1"]) {
+    await assert.rejects(() => fetchPublicDesignSource("https://" + host), /private network/);
+  }
   await assert.rejects(() => fetchPublicDesignSource("http://example.com"), /public HTTPS/);
   await assert.rejects(() => fetchPublicDesignSource("https://127.0.0.1"), /private network/);
 });

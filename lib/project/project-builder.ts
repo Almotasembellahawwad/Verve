@@ -18,8 +18,8 @@ import { javaScriptImportReferences, relativeProjectResource, resolveProjectReso
 function slugify(value: string): string {
   const slug = value
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .match(/[a-z0-9]+/g)
+    ?.join("-")
     .slice(0, 48);
   return slug || "verve-project";
 }
