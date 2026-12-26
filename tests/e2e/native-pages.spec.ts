@@ -73,9 +73,12 @@ async function openFixture(page: Page, { failingPage = false, withSpec = false, 
 
 test("native pages retain local JS, route identity and every route/state/width receipt", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-chrome", "One browser explicitly measures all three preview widths.");
+  // Nine viewport changes and twelve persisted states share one test budget.
+  test.setTimeout(90_000);
   const { workspace, frame, audit, revision } = await openFixture(page, { withSpec: true });
-  await frame.getByRole("link", { name: "Inspect work" }).focus();
-  await page.keyboard.press("Enter");
+  const workLink = frame.getByRole("link", { name: "Inspect work" });
+  await expect(workLink).toBeVisible();
+  await workLink.press("Enter", { timeout: 10_000 });
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
   await expect.poll(() => frame.locator("html").evaluate(() => document.readyState)).toBe("complete");
   await expect(workspace.getByLabel("Preview page", { exact: true })).toHaveValue("work/index.html");

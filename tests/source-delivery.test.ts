@@ -17,10 +17,10 @@ function source(path: string, content = "export const supported = true;") {
 }
 
 function mockedProvider(raw: string) {
-  const calls: LLMOptions[] = [];
+  const calls: (LLMOptions & { userContent: string })[] = [];
   const adapter: LLMAdapter = {
     async complete(_messages, options) {
-      calls.push(options ?? {});
+      calls.push({ ...options, userContent: _messages.filter(m => m.role === "user").map(m => m.content).join("\n") });
       return raw;
     },
   };
@@ -219,7 +219,9 @@ test("a single declared route explicitly forbids invented comparison pages even 
   await generateCode(adapter, analysis, legacyPlan, "", "html", "fast", projectSpec);
   const prompt = calls[0].systemPrompt ?? "";
   assert.match(prompt, /Implement all and ONLY the declared page routes/);
-  assert.match(prompt, /Declared page routes \(exclusive\): \["\/"\]/);
+  assert.doesNotMatch(prompt, /Legacy checkpoint|Declared page routes \(exclusive\)/);
+  assert.match(calls[0].userContent, /Legacy checkpoint/);
+  assert.match(calls[0].userContent, /Declared page routes \(exclusive\): \["\/"\]/);
   assert.match(prompt, /budgets are ceilings, not quotas/);
   assert.match(prompt, /Never add an automatic comparison page; \/compare is permitted only when it is already in the declared page routes/);
   assert.match(prompt, /Older plan prose or checkpoint notes cannot authorize an undeclared route/);

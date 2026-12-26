@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import { NextRequest } from "next/server";
 import { getAllCliches, runBlocklistFilter } from "../lib/engine/blocklist-filter";
 import { fixPaletteContrast } from "../lib/engine/contrast-fixer";
+import { exportCSSVars } from "../lib/export";
 import { extractJSON } from "../lib/engine/llm-utils";
 import { inspectSupportingSource, runCodeQualityLoop } from "../lib/engine/code-quality-loop";
 import { generatedSourceText } from "../lib/engine/code-generator";
@@ -169,6 +170,41 @@ test("JSON extraction preserves authored code comments inside string values", ()
   const content = "const endpoint = 'https://example.com'; // keep this\n/* keep CSS/JS comments too */";
   const fenced = `\`\`\`json\n${JSON.stringify({ content })}\n\`\`\``;
   assert.equal(extractJSON<{ content: string }>(fenced).content, content);
+});
+
+test("equal HEX values in different roles retain both contrast checks and independent tokens", () => {
+  const result = fixPaletteContrast([
+    { name: "Paper", hex: "#ffffff", role: "background" },
+    { name: "Paper", hex: "#ffffff", role: "text" },
+    { name: "Panel", hex: "#000000", role: "surface" },
+  ]);
+  assert.equal(result.report.checked.length, 2);
+  assert.equal(result.fixedPalette[0].hex, "#ffffff");
+  assert.notEqual(result.fixedPalette[1].hex, "#ffffff");
+  assert.equal(result.report.allPass, true);
+});
+
+test("CSS aliases preserve architecture roles across palette ordering", () => {
+  const plan = generateDesignPlanLocally(analyzeBriefLocally("Architecture portfolio in London"));
+  for (const colorPalette of [plan.colorPalette, [...plan.colorPalette].reverse()]) {
+    const css = exportCSSVars({ ...plan, colorPalette }, "test");
+    assert.match(css, /--color-bg: #121313;/i);
+    assert.match(css, /--color-text: #F2EFE8;/i);
+    assert.match(css, /@supports[^]+--color-text: oklch\(/);
+  }
+});
+
+test("editor preserves unresolved media requirements and literal replacement strings", () => {
+  const project = PUBLIC_DEMOS[0].result.project!;
+  const warnings = ["BLOCKING: Media Gate missing photography"];
+  const result = applyProjectPatchProposal({ ...project, warnings }, {
+    summary: "Change title", rationale: "Update copy",
+    changes: [{ path: "index.html", operation: "replace_text", content: "", reason: "Update title",
+      search: "</title>", replacement: "$& $$</title>" }],
+  }).project;
+  assert.ok(result.files.find(file => file.path === "index.html")?.content.includes("$& $$</title>"));
+  assert.ok(result.warnings.includes(warnings[0]));
+  assert.equal(result.readiness.status, "blocked");
 });
 
 test("palette correction applies one stable text token across dark surfaces", () => {
@@ -969,11 +1005,13 @@ test("a selected Direction Board is expanded once without regenerating the portf
   };
   let calls = 0;
   let systemPrompt = "";
+  let userContent = "";
   let responseSchema: Record<string, unknown> = {};
   const fakeAdapter: LLMAdapter = {
     async complete(_messages, options) {
       calls++;
       systemPrompt = options?.systemPrompt ?? "";
+      userContent = _messages.filter(m => m.role === "user").map(m => m.content).join("\n");
       responseSchema = options?.responseFormat?.schema ?? {};
       return JSON.stringify({
         colorPalette: [
@@ -999,7 +1037,8 @@ test("a selected Direction Board is expanded once without regenerating the portf
   assert.equal(calls, 1);
   assert.match(systemPrompt, /Expand ONLY the authoritative selected direction/);
   assert.doesNotMatch(systemPrompt, /First explore EXACTLY SIX/);
-  assert.match(systemPrompt, /remoteAnalogies/);
+  assert.doesNotMatch(systemPrompt, /remoteAnalogies/);
+  assert.match(userContent, /remoteAnalogies/);
   assert.equal((responseSchema.required as string[]).includes("directionPortfolio"), false);
   assert.equal(plan.directionPortfolio?.candidates.length, 6);
   assert.equal(plan.directionPortfolio?.selectedDirectionId, portfolio.selectedDirectionId);
@@ -1210,6 +1249,9 @@ test("provider registry contains no retired model IDs", () => {
 });
 
 test("URL critic rejects insecure and private-network targets before fetching", async () => {
+  for (const host of ["[::1]", "[::ffff:127.0.0.1]", "169.254.1.2", "192.168.0.1", "10.0.0.1", "100.64.0.1"]) {
+    await assert.rejects(() => fetchPublicDesignSource("https://" + host), /private network/);
+  }
   await assert.rejects(() => fetchPublicDesignSource("http://example.com"), /public HTTPS/);
   await assert.rejects(() => fetchPublicDesignSource("https://127.0.0.1"), /private network/);
 });
@@ -2437,6 +2479,10 @@ test("evaluation coherence gives release gates veto authority without inventing 
     warnings: [],
   } satisfies AssetDeliveryReceipt;
   const qualityReport = buildQualityReport(project, assetUsage, critique, assetDelivery);
+  const empty = buildQualityReport({ ...project, validation: { ...project.validation, checks: [] } }, assetUsage, critique, assetDelivery);
+  assert.equal(empty.firstViewport.score, null);
+  assert.equal(empty.firstViewport.status, "review");
+  assert.equal(buildQualityReport(project, assetUsage, critique, assetDelivery, { allPass: false }).accessibility.status, "fail");
   assert.equal(qualityReport.assets.status, "fail");
   assert.equal(qualityReport.status, "blocked");
 
@@ -2818,6 +2864,18 @@ test("AI Studio applies a bounded exact replacement without returning a whole fi
       reason: "This search is intentionally ambiguous.",
     }],
   }), /match exactly once/i);
+});
+
+test("AI Studio skips provider work when the route has no usable time left", async () => {
+  let calls = 0;
+  await assert.rejects(runProjectPatchUseCase({
+    async complete() { calls++; return ""; },
+  }, {
+    project: projectPatchContext(PUBLIC_DEMOS[0].result.project),
+    instruction: "Clarify the title",
+    mode: "studio",
+  }, Date.now() + 1000), /timed out/);
+  assert.equal(calls, 0);
 });
 
 test("AI Studio retries one malformed provider artifact and reports the real call count", async () => {

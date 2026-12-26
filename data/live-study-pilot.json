@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "studyId": "direction-realization-pilot",
+  "purpose": "direction-realization-integration-pilot",
+  "provider": "openai",
+  "model": "gpt-6-sol",
+  "framework": "html",
+  "mode": "creative",
+  "viewports": [360, 768, 1440],
+  "boardPolicy": "freeze-one-real-board-per-brief",
+  "approvedSpendingUsd": 0,
+  "briefs": [
+    {
+      "id": "carbon-workbench", "language": "en",
+      "text": "A carbon operations dashboard. Team A: 120 tCO2e, reporting date 2026-09-01. Team B: 80 tCO2e, reporting date 2026-09-02. Operators compare records, filter teams and inspect reporting dates. Show which record is selected without inventing a baseline or claimed reduction. Single-page website.",
+      "openingContrast": ["task-first", "canvas-first"],
+      "minimumLicensedImages": 0, "assets": [],
+      "taskAssertions": ["Filtering Team B shows 80 tCO2e and reporting date 2026-09-02; clearing the filter restores both declared records.", "Selecting a record visibly and accessibly identifies that record without inventing a baseline or reduction."]
+    },
+    {
+      "id": "arabic-reservation", "language": "ar",
+      "text": "صفحة واحدة لمطعم في القاهرة بالعربية. قاعة داخلية أو فناء خارجي. موعد الغداء الساعة ١ ظهراً وموعد العشاء الساعة ٨ مساءً. يختار الزائر المكان والموعد وعدد الضيوف ويراجع اختياراته قبل طلب الحجز. لا تدّع تأكيد الحجز دون خدمة متصلة ولا تخترع أسعاراً أو تقييمات. تجربة واضحة وغنية بصرياً تحترم RTL.",
+      "openingContrast": ["question-first", "story-first"],
+      "minimumLicensedImages": 0, "assets": [],
+      "taskAssertions": ["اختيار الفناء والعشاء وعدد الضيوف يظهر القيم نفسها في خطوة المراجعة، ويمكن العودة لتعديلها بلوحة المفاتيح.", "لا يُعرض تأكيد حجز فعلي في غياب خدمة متصلة؛ يعمل RTL دون تجاوز أفقي عند المقاسات الثلاثة."]
+    },
+    {
+      "id": "architecture", "language": "en",
+      "text": "An Abu Dhabi interior design practice for residential and hospitality projects. Visitors inspect approved project photography and material evidence before requesting a consultation. No invented projects, awards or testimonials. Single-page website.",
+      "openingContrast": ["media-first", "index-first"],
+      "minimumLicensedImages": 3, "assets": [],
+      "taskAssertions": ["Visitors can inspect actual approved photography and then reach the consultation action; no placeholder image counts as evidence.", "An enquiry review preserves entered project context and does not claim server delivery without an adapter."]
+    },
+    {
+      "id": "cairo-print", "language": "en",
+      "text": "An independent Cairo print studio has 5 product lines. Riso Notebook — A5, 80 pages, terracotta / olive / charcoal covers, 120gsm recycled paper, EGP 450. Wholesale bookshops compare paper weight, binding type, batch size and price; individuals inspect each line before ordering. Do not invent the other four specifications. Avoid beige palettes, kraft-paper aesthetics and made with love copy. Single-page website.",
+      "openingContrast": ["index-first", "question-first"],
+      "minimumLicensedImages": 0, "assets": [],
+      "taskAssertions": ["The comparison preserves every declared Riso Notebook specification and clearly labels unprovided specifications as unknown.", "Wholesale and individual actions remain reachable without inventing the other four product records or confirmed orders."]
+    }
+  ]
+}

@@ -74,13 +74,13 @@ function formatProject(project: ProjectPatchContext): string {
   return `${manifest}\n${files}`;
 }
 
-async function buildStudioPlan(llm: LLMPort, project: ProjectPatchContext, instruction: string) {
+async function buildStudioPlan(llm: LLMPort, project: ProjectPatchContext, instruction: string, timeoutMs: number) {
   const raw = await llm.complete([{ role: "user", content: `${formatProject(project)}\n\nUSER REQUEST:\n${instruction}\n\nReturn the bounded implementation plan JSON.` }], {
     systemPrompt: `${SYSTEM_PROMPT}\nBefore patching, produce a bounded implementation plan. Do not include file contents in this planning response.`,
     maxTokens: 3_000,
     temperature: 0.2,
     reasoningEffort: "medium",
-    timeoutMs: 45_000,
+    timeoutMs,
     responseFormat: { name: "verve_editor_plan", schema: STUDIO_PLAN_JSON_SCHEMA },
   });
   try {
@@ -111,9 +111,14 @@ function retryablePatchFailure(error: unknown): boolean {
     && ["incomplete", "empty_output", "malformed_output"].includes(error.failure);
 }
 
-export async function runProjectPatchUseCase(llm: LLMPort, input: ProjectPatchInput): Promise<ProjectPatchResult> {
+export async function runProjectPatchUseCase(llm: LLMPort, input: ProjectPatchInput, deadline = Date.now() + 110_000): Promise<ProjectPatchResult> {
+  function remaining(limit: number) {
+    const budget = deadline - Date.now();
+    if (budget < 5_000) throw new Error("Editor patch timed out");
+    return Math.min(limit, budget);
+  }
   const studioPlan = input.mode === "studio"
-    ? await buildStudioPlan(llm, input.project, input.instruction)
+    ? await buildStudioPlan(llm, input.project, input.instruction, remaining(45_000))
     : null;
   let callCount = studioPlan ? 1 : 0;
   const planContext = studioPlan ? `\n\nAPPROVED INTERNAL PLAN:\n${JSON.stringify(studioPlan, null, 2)}` : "";
@@ -123,7 +128,7 @@ export async function runProjectPatchUseCase(llm: LLMPort, input: ProjectPatchIn
     maxTokens: input.mode === "studio" ? 18_000 : 14_000,
     temperature: 0.25,
     reasoningEffort: input.mode === "studio" ? "high" as const : "low" as const,
-    timeoutMs: input.mode === "studio" ? 90_000 : 60_000,
+    timeoutMs: remaining(input.mode === "studio" ? 90_000 : 60_000),
     responseFormat: { name: "verve_project_patch", schema: PROJECT_PATCH_JSON_SCHEMA },
   };
 
@@ -140,6 +145,7 @@ export async function runProjectPatchUseCase(llm: LLMPort, input: ProjectPatchIn
       content: `${patchPrompt}\n\nRECOVERY NOTE:\nThe previous provider response was incomplete or malformed. Return the smallest valid proposal that satisfies the request. Prefer exact replace_text operations; include complete content only when a file truly needs replacement.`,
     }], {
       ...patchOptions,
+      timeoutMs: remaining(patchOptions.timeoutMs),
       reasoningEffort: "low",
       temperature: 0.1,
     });

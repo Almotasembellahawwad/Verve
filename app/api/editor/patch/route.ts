@@ -10,6 +10,7 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + (maxDuration - 10) * 1000;
   const rateLimited = await checkRateLimit(request, ROUTE_LIMITS.patch!);
   if (rateLimited) return rateLimited;
   const requestId = uuidv4();
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
   if (typeof slot !== "function") return slot;
   try {
     const { provider, model, apiKey, ...input } = parsed.data;
-    const result = await runProjectPatchUseCase(createAdapter(provider, apiKey, model, request.signal), input);
+    const result = await runProjectPatchUseCase(createAdapter(provider, apiKey, model, request.signal), input, deadline);
     return NextResponse.json({ ...result, requestId });
   } catch (error) {
     const classified = classifyError(error);
