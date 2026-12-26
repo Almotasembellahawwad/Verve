@@ -18,7 +18,8 @@
     "test:visual": "playwright test tests/e2e/public-demos.spec.ts --project=desktop-chrome",
     "test:e2e:ui": "playwright test --ui",
     "capture:demos": "node scripts/capture-demo-screenshots.mjs",
-    "test:load": "node scripts/load-smoke.mjs"
+    "test:load": "node scripts/load-smoke.mjs",
+    "study:preflight": "tsx scripts/preflight-live-study.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.129.0",
@@ -33,8 +34,10 @@
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@google/generative-ai": "^0.24.1",
+    "@types/culori": "^4.0.1",
     "apca-w3": "^0.1.9",
     "colorthief": "^3.5.0",
+    "culori": "^4.0.2",
     "html2canvas": "^1.4.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.48.0",
