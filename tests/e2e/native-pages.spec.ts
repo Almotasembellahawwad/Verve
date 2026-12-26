@@ -78,7 +78,8 @@ test("native pages retain local JS, route identity and every route/state/width r
   const { workspace, frame, audit, revision } = await openFixture(page, { withSpec: true });
   const workLink = frame.getByRole("link", { name: "Inspect work" });
   await expect(workLink).toBeVisible();
-  await workLink.press("Enter", { timeout: 10_000 });
+  // The parent replaces the iframe on activation. Wait for the new heading explicitly.
+  await workLink.click({ noWaitAfter: true });
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
   await expect.poll(() => frame.locator("html").evaluate(() => document.readyState)).toBe("complete");
   await expect(workspace.getByLabel("Preview page", { exact: true })).toHaveValue("work/index.html");
@@ -91,17 +92,32 @@ test("native pages retain local JS, route identity and every route/state/width r
   await expect(frame.getByRole("heading", { name: "Practice home" })).toBeVisible();
   await workspace.getByRole("button", { name: "Next preview page" }).click();
   await expect(frame.getByRole("heading", { name: "Project evidence" })).toBeVisible();
-  for (const file of ["index.html", "work/index.html", "contact.html"]) {
+  const routes = [
+    ["index.html", "home", "Practice home"],
+    ["work/index.html", "work", "Project evidence"],
+    ["contact.html", "contact", "Contact practice"],
+  ] as const;
+  for (const [file, route, heading] of routes) {
     await workspace.getByLabel("Preview page", { exact: true }).selectOption(file);
+    // Navigation replaces the frame. A persisted receipt may belong to an earlier visit.
+    await expect(frame.getByRole("heading", { name: heading })).toBeVisible();
+    await expect.poll(() => frame.locator("html").evaluate(() => document.readyState)).toBe("complete");
     for (const width of [360, 768, 1440]) {
-      await workspace.getByRole("group", { name: "Preview viewport" }).getByRole("button", { name: `${width}`, exact: true }).click();
-      const route = file === "index.html" ? "home" : file === "work/index.html" ? "work" : "contact";
-      await expect.poll(async () => (await audit())?.binding?.testedSurfaces.some((surface) => surface.routeKey === privacySafeSurfaceKey(route) && surface.width === width)).toBe(true);
+      const control = workspace.getByRole("group", { name: "Preview viewport" }).getByRole("button", { name: String(width), exact: true });
+      await control.press("Enter");
+      await expect.poll(() => frame.locator("html").evaluate(() => window.innerWidth), {
+        message: route + " live viewport at " + width,
+      }).toBe(width);
+      await expect.poll(async () => (await audit())?.binding?.testedSurfaces.some(
+        surface => surface.routeKey === privacySafeSurfaceKey(route) && surface.width === width
+      ), { message: route + " persisted receipt at " + width, timeout: 10_000 }).toBe(true);
       if (file === "index.html") {
+        const toggle = frame.getByRole("button", { name: "Change enquiry state" });
         // Capture both actual aria states at this width, not two observations of the same state.
-        await frame.getByRole("button", { name: "Change enquiry state" }).click();
+        await toggle.click();
         await expect.poll(async () => new Set((await audit())?.binding?.testedSurfaces.filter((surface) => surface.routeKey === privacySafeSurfaceKey("home") && surface.width === width).map((surface) => surface.stateKey)).size).toBe(2);
-        await frame.getByRole("button", { name: "Change enquiry state" }).click();
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-pressed", "false");
       }
     }
   }
