@@ -8,6 +8,7 @@
 // =========================================================
 
 import type { LLMAdapter, LLMMessage, LLMOptions } from "../../ports/llm";
+import { beginProviderCall, type ProviderRuntime } from "./provider-execution";
 
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_TIMEOUT_CEILING_MS = 90_000;
@@ -16,7 +17,9 @@ const FREE_FALLBACK_CHAIN = ["openrouter/free", "openai/gpt-oss-20b:free"] as co
 export type RetryNotifier = (attempt: number, waitMs: number, model: string) => void;
 
 type OpenRouterPayload = {
+  id?: string;
   model?: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   choices?: Array<{
     finish_reason?: string | null;
     message?: { content?: string | null };
@@ -50,7 +53,7 @@ export class OpenRouterAdapter implements LLMAdapter {
   private signal?: AbortSignal;
   private onRetry?: RetryNotifier;
 
-  constructor(apiKey: string, model = "openrouter/free", signal?: AbortSignal, onRetry?: RetryNotifier) {
+  constructor(apiKey: string, model = "openrouter/free", signal?: AbortSignal, onRetry?: RetryNotifier, private runtime: ProviderRuntime = {}) {
     this.apiKey = apiKey;
     this.primaryModel = model;
     this.signal = signal;
@@ -67,15 +70,7 @@ export class OpenRouterAdapter implements LLMAdapter {
       responseFormat,
     } = options;
     const modelChain = buildOpenRouterModelChain(this.primaryModel);
-    const effectiveTimeoutMs = openRouterDeadline(timeoutMs);
-    const timeoutController = new AbortController();
-    const timeout = setTimeout(
-      () => timeoutController.abort(new Error(`OpenRouter request timed out after ${effectiveTimeoutMs / 1000}s`)),
-      effectiveTimeoutMs
-    );
-    const signal = this.signal
-      ? AbortSignal.any([this.signal, timeoutController.signal])
-      : timeoutController.signal;
+    const call = beginProviderCall(this.runtime, "openrouter", this.primaryModel, { ...options, timeoutMs: openRouterDeadline(timeoutMs) }, this.signal, OPENROUTER_TIMEOUT_CEILING_MS);
 
     const fullMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
     if (systemPrompt) fullMessages.push({ role: "system", content: systemPrompt });
@@ -113,7 +108,8 @@ export class OpenRouterAdapter implements LLMAdapter {
     }
 
     try {
-      const response = await fetch(OPENROUTER_COMPLETIONS_URL, {
+      call.signal.throwIfAborted();
+      const response = await call.fetch(OPENROUTER_COMPLETIONS_URL, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
@@ -123,10 +119,13 @@ export class OpenRouterAdapter implements LLMAdapter {
           "X-OpenRouter-Metadata": "enabled",
         },
         body: JSON.stringify(requestBody),
-        signal,
+        signal: call.signal,
       });
       const payload = await response.json().catch(() => ({})) as OpenRouterPayload;
       if (!response.ok || payload.error) throw errorFromPayload(response, payload);
+      call.response({ model: payload.model, responseId: payload.id,
+        usage: { inputTokens: payload.usage?.prompt_tokens, outputTokens: payload.usage?.completion_tokens, totalTokens: payload.usage?.total_tokens } });
+      call.signal.throwIfAborted();
 
       const choice = payload.choices?.[0];
       const content = choice?.message?.content;
@@ -145,8 +144,11 @@ export class OpenRouterAdapter implements LLMAdapter {
         console.info(`[OpenRouter] Gateway fallback succeeded: ${payload.model}`);
       }
       return content;
+    } catch (error) {
+      call.fail(error);
+      throw error;
     } finally {
-      clearTimeout(timeout);
+      call.finish();
     }
   }
 }

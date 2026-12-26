@@ -1,4 +1,5 @@
 import type { Provider } from "../llm-adapter/types";
+import type { ProviderExecutionLedger } from "../domain/provider-execution";
 
 export type EffectiveGenerationMode = "fast" | "creative" | "creative-degraded";
 export type CritiqueEvidenceSource = "provider" | "local-preflight" | "local-fallback";
@@ -24,6 +25,8 @@ export type ExecutionEvidence = {
   scoreConfidence: ScoreConfidence;
   degraded: boolean;
   degradations: PipelineDegradation[];
+  /** Optional for legacy results and injected ports without transport instrumentation. */
+  providerExecution?: ProviderExecutionLedger;
 };
 
 export function buildExecutionEvidence(input: {
@@ -33,6 +36,7 @@ export function buildExecutionEvidence(input: {
   resolvedModel: string;
   critiqueSource: CritiqueEvidenceSource;
   degradations: PipelineDegradation[];
+  providerExecution?: ProviderExecutionLedger;
 }): ExecutionEvidence {
   const degraded = input.degradations.length > 0;
   return {

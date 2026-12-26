@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { LLMAdapter, LLMMessage, LLMOptions } from "../../ports/llm";
 import { ProviderResponseError } from "../../errors/provider-response-error";
+import { beginProviderCall, type ProviderRuntime } from "./provider-execution";
 
 const LLM_TIMEOUT_MS = 30_000;
 const OPUS_5_5_TIMEOUT_MS = 120_000;
@@ -60,30 +61,29 @@ export class AnthropicAdapter implements LLMAdapter {
   private model: string;
   private signal?: AbortSignal;
 
-  constructor(apiKey: string, model = "claude-sonnet-4-6", signal?: AbortSignal) {
-    this.client = new Anthropic({ apiKey });
+  constructor(apiKey: string, model = "claude-sonnet-4-6", signal?: AbortSignal, private runtime: ProviderRuntime = {}) {
+    this.client = new Anthropic({ apiKey, maxRetries: 0 });
     this.model = model;
     this.signal = signal;
   }
 
   async complete(messages: LLMMessage[], options: LLMOptions = {}): Promise<string> {
     const modelTimeoutMs = this.model === "claude-opus-5-5" ? OPUS_5_5_TIMEOUT_MS : LLM_TIMEOUT_MS;
-    const effectiveTimeoutMs = Math.min(modelTimeoutMs, Math.max(5_000, options.timeoutMs ?? modelTimeoutMs));
-    const timeoutController = new AbortController();
-    const timer = setTimeout(
-      () => timeoutController.abort(new Error(`Anthropic request timed out after ${effectiveTimeoutMs / 1000}s`)),
-      effectiveTimeoutMs
-    );
-    const signal = this.signal
-      ? AbortSignal.any([this.signal, timeoutController.signal])
-      : timeoutController.signal;
+    const call = beginProviderCall(this.runtime, "anthropic", this.model, options, this.signal, modelTimeoutMs);
 
     try {
+      call.signal.throwIfAborted();
       const request = buildAnthropicRequest(this.model, messages, options);
-      const response = await this.client.messages.create(request, { signal });
+      const response = await this.client.withOptions({ fetch: call.fetch }).messages.create(request, { signal: call.signal });
+      call.response({ model: response.model, responseId: response.id, requestId: response._request_id,
+        usage: { inputTokens: response.usage?.input_tokens, outputTokens: response.usage?.output_tokens } });
+      call.signal.throwIfAborted();
       return completedAnthropicResponseText(response, this.model);
+    } catch (error) {
+      call.fail(error);
+      throw error;
     } finally {
-      clearTimeout(timer);
+      call.finish();
     }
   }
 }

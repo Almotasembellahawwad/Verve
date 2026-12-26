@@ -1,5 +1,6 @@
 import { createAdapter } from "./llm/factory";
-import { DEFAULT_MODEL, type Provider } from "../llm-adapter/types";
+import { DEFAULT_MODEL, resolveProviderModel, type Provider } from "../llm-adapter/types";
+import { ProviderExecutionRecorder } from "./llm/provider-execution";
 import type { GenerationDependencies } from "../application/run-generation-use-case";
 import type { ProgressPublisherPort } from "../ports/progress";
 import { PexelsAssetSourceAdapter } from "./assets/pexels-asset-source";
@@ -16,11 +17,14 @@ export type GenerationCompositionConfig = {
   pexelsKey?: string;
   signal?: AbortSignal;
   progress?: ProgressPublisherPort;
+  /** Injectable transport for offline QA; production uses native fetch. */
+  fetch?: typeof fetch;
 };
 
 /** The single request-scoped composition root for the generation use case. */
 export function createGenerationDependencies(config: GenerationCompositionConfig): GenerationDependencies {
-  let resolvedModel = config.model ?? DEFAULT_MODEL[config.provider];
+  let resolvedModel = resolveProviderModel(config.provider, config.model);
+  const recorder = new ProviderExecutionRecorder();
   const llm = createAdapter(
     config.provider,
     config.apiKey,
@@ -33,7 +37,9 @@ export function createGenerationDependencies(config: GenerationCompositionConfig
         stageId: "provider-retry",
         data: { attempt, waitMs, model: retryModel },
       });
-    }
+    },
+    undefined,
+    { fetch: config.fetch, recorder, onResolvedModel: (model) => { resolvedModel = model; } },
   );
 
   return {
@@ -45,5 +51,6 @@ export function createGenerationDependencies(config: GenerationCompositionConfig
     defaultModel: DEFAULT_MODEL[config.provider],
     progress: config.progress,
     resolvedModel: () => resolvedModel,
+    providerExecution: () => recorder.snapshot(),
   };
 }

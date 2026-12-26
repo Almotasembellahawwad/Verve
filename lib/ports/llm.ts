@@ -4,6 +4,8 @@ export type LLMMessage = {
 };
 
 export type LLMOptions = {
+  /** Stable operation label for private execution evidence; never put brief text here. */
+  operation?: string;
   systemPrompt?: string;
   temperature?: number;
   maxTokens?: number;
@@ -21,5 +23,5 @@ export interface LLMPort {
 }
 
 export type LLMAdapter = LLMPort;
-export type Provider = "anthropic" | "openai" | "gemini" | "openrouter";
+export type { Provider } from "../domain/provider-execution";
 
