@@ -31,7 +31,7 @@
     "@fontsource-variable/noto-kufi-arabic": "^5.3.1",
     "@fontsource-variable/noto-sans-arabic": "^5.3.1",
     "@fontsource-variable/readex-pro": "^5.3.1",
-    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^6.0.0",
     "@fontsource/instrument-serif": "^5.3.1",
     "@google/generative-ai": "^0.24.1",
     "@types/culori": "^4.0.1",
